@@ -46,7 +46,13 @@ export function AuthForm({ className }: { className?: string }) {
         router.refresh();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed");
+      // The Next.js auth proxy swallows backend sign-in errors and returns
+      // null, which makes the auth client throw a TypeError on `.redirect`.
+      if (err instanceof TypeError) {
+        setError("Invalid email or password.");
+      } else {
+        setError(err instanceof Error ? err.message : "Authentication failed");
+      }
     } finally {
       setLoading(false);
     }

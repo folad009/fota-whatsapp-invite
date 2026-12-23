@@ -2,10 +2,17 @@ import {
   createAccount,
   getAuthUserId,
   invalidateSessions,
-  modifyAccountCredentials,
 } from "@convex-dev/auth/server";
+// Same hasher the Password provider uses (lucia ships with @convex-dev/auth).
+import { Scrypt } from "lucia";
 import { v } from "convex/values";
-import { internalQuery, action, mutation } from "./_generated/server";
+import {
+  internalQuery,
+  internalMutation,
+  internalAction,
+  action,
+  mutation,
+} from "./_generated/server";
 import { internal } from "./_generated/api";
 import {
   adminMutation,
@@ -17,7 +24,7 @@ import {
 } from "./lib/auth";
 import { userRole } from "./schema";
 import { Id } from "./_generated/dataModel";
-import { MutationCtx } from "./_generated/server";
+import { ActionCtx, MutationCtx } from "./_generated/server";
 
 const userRecordValidator = v.object({
   _id: v.id("users"),
@@ -230,10 +237,7 @@ export const resetPassword = action({
       throw new Error("User not found");
     }
 
-    await modifyAccountCredentials(ctx, {
-      provider: "password",
-      account: { id: user.email, secret: args.password },
-    });
+    await setPassword(ctx, user.email, args.password);
 
     await invalidateSessions(ctx, { userId: args.userId });
 
@@ -268,6 +272,73 @@ export const getUserEmail = internalQuery({
       return null;
     }
     return { email: user.email };
+  },
+});
+
+export const getUserIdByEmail = internalQuery({
+  args: { email: v.string() },
+  returns: v.union(v.id("users"), v.null()),
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", args.email))
+      .unique();
+    return user?._id ?? null;
+  },
+});
+
+/**
+ * CLI-only password reset (internal, not callable from clients):
+ * `npx convex run --prod users:setPasswordByEmail '{"email":"you@example.com","password":"..."}'`
+ */
+export const setPasswordByEmail = internalAction({
+  args: { email: v.string(), password: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (args.password.length < 8) {
+      throw new Error("Password must be at least 8 characters");
+    }
+
+    const email = args.email.trim().toLowerCase();
+    const userId = await ctx.runQuery(internal.users.getUserIdByEmail, {
+      email,
+    });
+    if (!userId) {
+      throw new Error(`No user found with email ${email}`);
+    }
+
+    await setPassword(ctx, email, args.password);
+    await invalidateSessions(ctx, { userId });
+
+    return null;
+  },
+});
+
+/**
+ * Hash in the action, then store with a fast mutation. The library's
+ * modifyAccountCredentials hashes inside a mutation, which exceeds the 1s
+ * mutation limit on Convex.
+ */
+async function setPassword(ctx: ActionCtx, email: string, password: string) {
+  const secret = await new Scrypt().hash(password);
+  await ctx.runMutation(internal.users.storePasswordHash, { email, secret });
+}
+
+export const storePasswordHash = internalMutation({
+  args: { email: v.string(), secret: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) =>
+        q.eq("provider", "password").eq("providerAccountId", args.email),
+      )
+      .unique();
+    if (!account) {
+      throw new Error(`No password account found for ${args.email}`);
+    }
+    await ctx.db.patch("authAccounts", account._id, { secret: args.secret });
+    return null;
   },
 });
 
