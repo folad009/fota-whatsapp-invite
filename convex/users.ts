@@ -2,13 +2,11 @@ import {
   createAccount,
   getAuthUserId,
   invalidateSessions,
+  modifyAccountCredentials,
 } from "@convex-dev/auth/server";
-// Same hasher the Password provider uses (lucia ships with @convex-dev/auth).
-import { Scrypt } from "lucia";
 import { v } from "convex/values";
 import {
   internalQuery,
-  internalMutation,
   internalAction,
   action,
   mutation,
@@ -314,33 +312,13 @@ export const setPasswordByEmail = internalAction({
   },
 });
 
-/**
- * Hash in the action, then store with a fast mutation. The library's
- * modifyAccountCredentials hashes inside a mutation, which exceeds the 1s
- * mutation limit on Convex.
- */
+/** Hashes with the Password provider's crypto (see convex/lib/password.ts). */
 async function setPassword(ctx: ActionCtx, email: string, password: string) {
-  const secret = await new Scrypt().hash(password);
-  await ctx.runMutation(internal.users.storePasswordHash, { email, secret });
+  await modifyAccountCredentials(ctx, {
+    provider: "password",
+    account: { id: email, secret: password },
+  });
 }
-
-export const storePasswordHash = internalMutation({
-  args: { email: v.string(), secret: v.string() },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const account = await ctx.db
-      .query("authAccounts")
-      .withIndex("providerAndAccountId", (q) =>
-        q.eq("provider", "password").eq("providerAccountId", args.email),
-      )
-      .unique();
-    if (!account) {
-      throw new Error(`No password account found for ${args.email}`);
-    }
-    await ctx.db.patch("authAccounts", account._id, { secret: args.secret });
-    return null;
-  },
-});
 
 /** First-time setup when no users exist: `npx convex run users:createInitialAdmin '{"name":"Admin","email":"you@example.com","password":"..."}'` */
 export const createInitialAdmin = action({

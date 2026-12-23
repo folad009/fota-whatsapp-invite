@@ -17,6 +17,7 @@ import type * as invites from "../invites.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_eventFields from "../lib/eventFields.js";
 import type * as lib_inviteMedia from "../lib/inviteMedia.js";
+import type * as lib_password from "../lib/password.js";
 import type * as lib_phones from "../lib/phones.js";
 import type * as lib_tokens from "../lib/tokens.js";
 import type * as messageLogs from "../messageLogs.js";
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/eventFields": typeof lib_eventFields;
   "lib/inviteMedia": typeof lib_inviteMedia;
+  "lib/password": typeof lib_password;
   "lib/phones": typeof lib_phones;
   "lib/tokens": typeof lib_tokens;
   messageLogs: typeof messageLogs;
